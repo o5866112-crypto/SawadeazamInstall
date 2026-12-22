@@ -22473,6 +22473,60 @@ setInterval(()=>{
     _mkSeen = n;
   }catch(e){}
 }, 4000);
+
+/* Owner restore on a new phone: admin email + password */
+const _staffGateRender = staffGateRender;
+staffGateRender = function(){
+  try{
+    const g0 = staffGateEl();
+    if(g0 && g0.classList.contains('show') && !g0.dataset.sec && FB.on && FB.net && FB.net.uid && !secAdminDoc() && !FB.staff){
+      if(!g0.querySelector('#sec-em')){
+        g0.innerHTML = `<div class="sg-card"><div class="sg-lock">${icon('user',24,'var(--gold-light)')}</div><h2>Set up the owner</h2>
+          <div class="sub">First time only. Create your admin email and password. After this, only you (and people you add) can open the admin panel.</div>
+          <div class="field"><label>Email (Gmail)</label><input id="sec-em" type="email" autocomplete="username"></div>
+          <div class="field"><label>Password</label><input id="sec-pw" type="password" autocomplete="new-password" placeholder="8+ characters, letters and numbers"></div>
+          <div class="field"><label>Repeat password</label><input id="sec-pw2" type="password" autocomplete="new-password"></div>
+          <div class="sg-err" id="own-err"></div>
+          <button class="btn-primary sg-btn" onclick="ownSetup()">${icon('check',15,'#fff')} Become the owner</button>
+          <button class="sg-x" onclick="closeStaffGate()">Cancel</button></div>`;
+      }
+      return;
+    }
+  }catch(e){}
+  _staffGateRender.apply(this, arguments);
+  try{
+    const g = staffGateEl(); if(!g || !g.classList.contains('show') || g.dataset.sec || !FB.on) return;
+    if(staffAllowed('admin') || staffAllowed('scholar')) return;
+    const card = g.querySelector('.sg-card'); if(!card || card.querySelector('#own-em')) return;
+    const x = document.createElement('details'); x.style.cssText = 'margin-top:10px;text-align:left;';
+    x.innerHTML = `<summary style="cursor:pointer;font-weight:700;text-align:center;">I am the owner</summary>
+      <div class="field"><label>Admin email</label><input id="own-em" type="email" value="${escapeHtml((function(){ try{ return localStorage.getItem('dc:adm-email')||''; }catch(e){ return ''; } })())}"></div>
+      <div class="field"><label>Admin password</label><input id="own-pw" type="password"></div>
+      <div class="sg-err" id="own-err"></div>
+      <button class="btn-primary sg-btn" onclick="ownRestore()">Make this phone admin</button>`;
+    card.insertBefore(x, card.querySelector('.sg-x'));
+  }catch(e){}
+};
+async function ownRestore(){
+  const er = m=>{ const e = document.getElementById('own-err'); if(e) e.textContent = m; };
+  const email = ((document.getElementById('own-em')||{}).value||'').trim().toLowerCase(), pw = (document.getElementById('own-pw')||{}).value||'';
+  if(!email || !pw){ er('Enter email and password'); return; }
+  const a = secAdminDoc(); if(!a){ er('No admin exists yet'); return; }
+  if(!a.credUid){ er('No admin password was ever set, so this phone cannot be restored this way.'); return; }
+  er('Checking...');
+  try{
+    const v = await secVerify(email, pw); try{ await v.au.signOut(); }catch(_){}
+    const r = await FB.auth.signInWithEmailAndPassword(email, pw);
+    await FB.db.collection('config').doc('admin').update({ uid:r.user.uid, devices:[r.user.uid] });
+    try{ localStorage.setItem('dc:adm-email', email); localStorage.setItem('dc:team-dev','1'); sessionStorage.setItem('dc:adm-unlock', String(Date.now())); }catch(_){}
+    showToast('This phone is the admin now'); setTimeout(()=>location.reload(), 800);
+  }catch(e){ er(secFriendly(e)); }
+}
+
+async function ownSetup(){
+  await secCreateClaim();
+  const e = document.getElementById('own-err'); if(e) e.textContent = SEC.msg || '';
+}
 </script>
 </body>
 </html>
