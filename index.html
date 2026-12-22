@@ -22391,20 +22391,20 @@ async function setCoOwner(id, on){
   const F = firebase.firestore.FieldValue;
   try{ await FB.db.collection('config').doc('admin').update({ devices: on ? F.arrayUnion(id) : F.arrayRemove(id) }); await fbLoadStaff(); }catch(e){ showToast(fbFriendlyError(e)); }
 }
-/* Tap lock: only team members can open the panel */
+/* Tap lock: only team members (or a device that was once team) can open the panel */
 function panelLocked(){
-  if(FB.staff) return false;
+  try{ if(FB.staff){ localStorage.setItem('dc:team-dev','1'); return false; } if(localStorage.getItem('dc:team-dev')==='1') return false; }catch(e){}
   if(FB.on) return !!(FB.net && FB.net._admin);
   return !!fbCfgGet();
 }
 const _brandTap = brandTap, _versionTap = versionTap, _gate = openStaffGate;
-brandTap = function(){ if(!panelLocked()) _brandTap(); };
 let _rec = [];
-versionTap = function(){
-  if(!panelLocked()) return _versionTap();
-  const now = Date.now(); _rec = _rec.filter(t=>now-t<8000); _rec.push(now);
-  if(_rec.length>=15){ _rec = []; closeSettings(); _gate('admin'); } /* owner recovery on a new phone */
-};
+function recTap(){
+  const now = Date.now(); _rec = _rec.filter(t=>now-t<10000); _rec.push(now);
+  if(_rec.length>=15){ _rec = []; try{ closeSettings(); }catch(e){} _gate('admin'); } /* owner recovery on a new phone */
+}
+brandTap = function(){ if(!panelLocked()) _brandTap(); else recTap(); };
+versionTap = function(){ if(!panelLocked()) _versionTap(); else recTap(); };
 openStaffGate = function(m){ if(!panelLocked()) _gate(m); };
 /* Course panel for permitted scholars */
 function courseOnly(){ return !!(FB.staff && FB.staff.courses) && !staffAllowed('admin'); }
@@ -22428,6 +22428,51 @@ crsBtn.className = 'cls-btn sm'; crsBtn.textContent = 'Manage courses';
 crsBtn.style.cssText = 'position:fixed;right:12px;bottom:90px;z-index:800;width:auto;display:none;';
 crsBtn.onclick = crsOpen; document.body.appendChild(crsBtn);
 setInterval(()=>{ const on = courseOnly(); crsBtn.style.display = on && !crsBox ? '' : 'none'; if(!on) crsClose(); }, 1500);
+
+/* Shop: QR + UPI app buttons on the pay card */
+const _mkPayCardHtml = mkPayCardHtml;
+mkPayCardHtml = function(){
+  let h = _mkPayCardHtml.apply(this, arguments);
+  try{
+    const o = MK.mine.find(x=>x.id===MK.cur);
+    const mark = '<div style="font-size:12px;margin:12px 0 5px;font-weight:700;">After paying';
+    if(!o || o.payStatus!=='pending' || h.indexOf(mark)<0) return h;
+    const cfg = shopCfg(), amt = mkP(o.total), link = mkUpiLink(cfg.upi, cfg.name, amt, 'Order '+o.id);
+    const q = link.slice(link.indexOf('?')+1);
+    const b = (t,u)=>`<a href="${mkE(u)}" style="flex:1;text-align:center;text-decoration:none;padding:10px 4px;border:1px solid var(--paper-line);border-radius:10px;font-size:12.5px;font-weight:700;color:var(--ink);">${t}</a>`;
+    const why = o.reason ? `<div style="margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(160,40,40,.1);color:var(--ruby);font-size:12px;font-weight:700;">${mkE(o.reason)}</div>` : '';
+    const box = why + `<div style="text-align:center;margin-top:12px;"><div style="display:inline-block;padding:10px;background:#fff;border-radius:12px;line-height:0;">${QRG.svg(link,190)}</div><div style="font-size:11px;color:var(--muted);margin-top:6px;">Scan with any UPI app (from another phone)</div></div>
+      <div style="display:flex;gap:8px;margin-top:10px;">${b('GPay','tez://upi/pay?'+q)}${b('PhonePe','phonepe://pay?'+q)}${b('Paytm','paytmmp://pay?'+q)}</div>`;
+    h = h.replace(mark, box + mark);
+  }catch(e){}
+  return h;
+};
+
+/* Admin: ask the customer to re-enter a wrong UTR, and alert on new payments */
+async function mkAskAgain(id){
+  const o = MK.orders.find(x=>x.id===id); if(!o || o.payStatus!=='submitted') return;
+  if(!confirm('Send this back to the customer to enter the UTR again?')) return;
+  try{
+    const b = FB.db.batch();
+    b.update(FB.db.collection('shopOrders').doc(id), { payStatus:'pending', utr:firebase.firestore.FieldValue.delete(), reason:'UTR was not found. Check it in your UPI app and enter it again.' });
+    if(o.utr) b.delete(FB.db.collection('utrs').doc(String(o.utr)));
+    await b.commit(); showToast('Sent back to the customer');
+  }catch(e){ showToast('Failed: '+((e&&e.message)||e)); }
+}
+const _mkPayHtml = mkPayHtml;
+mkPayHtml = function(){
+  return _mkPayHtml.apply(this, arguments).replace(/(onclick="mkReject\('([^']+)'\)">Not received[^<]*<\/button>)/g,
+    '$1<button class="btn-ghost" onclick="mkAskAgain(\'$2\')">Wrong UTR — ask again</button>');
+};
+let _mkSeen = null;
+setInterval(()=>{
+  try{
+    if(!FB.staff || !FB.staff.master || !MK || !MK.orders) return;
+    const n = MK.orders.filter(o=>o.payStatus==='submitted').length;
+    if(_mkSeen!==null && n>_mkSeen){ showToast('New payment to confirm ('+n+')'); try{ navigator.vibrate && navigator.vibrate([200,100,200]); }catch(e){} }
+    _mkSeen = n;
+  }catch(e){}
+}, 4000);
 </script>
 </body>
 </html>
